@@ -1,0 +1,9 @@
+{
+  "name": "@hektor/test-fixture",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {"build": "scrypted-webpack"},
+  "scrypted": {"name": "Test Fixture", "type": "DeviceProvider", "interfaces": ["DeviceProvider", "DeviceDiscovery", "HttpRequestHandler"]},
+  "dependencies": {"@scrypted/sdk": "^0.5.70"},
+  "devDependencies": {"@types/node": "^22.0.0"}
+}
