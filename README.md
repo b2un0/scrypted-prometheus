@@ -54,6 +54,12 @@ scrypted_device_online{device="driveway",type="Camera"} 1
 scrypted_plugin_running{plugin="@scrypted/tensorflow-lite"} 1
 ```
 
+## Grafana dashboard
+
+[`dashboards/scrypted.json`](dashboards/scrypted.json) (21 panels): plugin and scrape status, detection rate per camera and class, seconds since last detection, motion, camera online state, and Scrypted pod CPU/memory/throttling/restarts.
+
+Import it in Grafana (Dashboards > New > Import) and pick your Prometheus data source. Variables: **Scrape job**, **Scrypted namespace** and **Scrypted pod** (the pod panels use cAdvisor and kube-state-metrics, so they need a Kubernetes setup; the rest works with the plugin metrics alone).
+
 ## Settings
 
 - **Metrics port**: default `9464`, `0` disables the dedicated server. Changes apply immediately.
