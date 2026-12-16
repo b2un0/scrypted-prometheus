@@ -27,6 +27,12 @@ export default class Fixture extends ScryptedDeviceBase implements DeviceProvide
         const q = new URLSearchParams((req.url || '').split('?')[1] || '');
         const n = q.get('cam') || 'cam-front';
         const act = q.get('act') || 'detect';
+        if (act === 'setting') {
+            const dev = sdk.systemManager.getDeviceByName<any>('Prometheus Metrics');
+            await dev.putSetting(q.get('k')!, q.get('v')!);
+            res.send('ok');
+            return;
+        }
         const st = deviceManager.getDeviceState(n)!;
         if (act === 'detect') {
             const classes = (q.get('cls') || 'person').split(',');

@@ -1,11 +1,13 @@
 import sdk, { EventDetails, HttpRequest, HttpRequestHandler, HttpResponse, ObjectsDetected, ScryptedDeviceBase, ScryptedInterface, Setting, Settings, SettingValue, Readme } from '@scrypted/sdk';
 import { Counter, Gauge, Registry } from 'prom-client';
 import crypto from 'crypto';
+import http from 'http';
 
 const { systemManager } = sdk;
 
 const MAX_CLASSES_PER_CAMERA = 40;
 const RATE_WINDOW_MS = 60_000;
+const DEFAULT_PORT = 9464;
 
 function safeEq(a: string, b: string) {
     const ba = Buffer.from(a), bb = Buffer.from(b);
@@ -87,6 +89,50 @@ class PrometheusPlugin extends ScryptedDeviceBase implements HttpRequestHandler,
             } catch (e) { this.console.error('event error', e); }
         });
         this.syncDetectorListeners();
+        this.startServer();
+    }
+
+    server?: http.Server;
+    serverKey = '';
+
+    startServer() {
+        const port = Number(this.storage.getItem('port') || DEFAULT_PORT);
+        const host = this.storage.getItem('bindAddress') || '0.0.0.0';
+        const key = `${host}:${port}`;
+        if (this.server && this.serverKey === key) return;
+        this.stopServer();
+        if (!port) return; // 0 = standalone server disabled
+        const server = http.createServer(async (req, res) => {
+            try {
+                if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
+                if (!this.authorized(req.headers.authorization)) { res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end('unauthorized'); return; }
+                const path = (req.url || '/').split('?')[0];
+                if (path !== '/metrics' && path !== '/metrics/') { res.writeHead(404).end('not found'); return; }
+                await this.refresh();
+                const body = await this.registry.metrics();
+                res.writeHead(200, { 'Content-Type': this.registry.contentType }).end(req.method === 'HEAD' ? undefined : body);
+            } catch (e) {
+                this.console.error('scrape failed', e);
+                res.writeHead(500).end('error');
+            }
+        });
+        server.on('error', e => this.console.error(`metrics server ${key}`, e));
+        server.listen(port, host, () => this.console.log(`metrics server listening on http://${key}/metrics`));
+        this.server = server;
+        this.serverKey = key;
+    }
+
+    stopServer() {
+        this.server?.close();
+        this.server = undefined;
+        this.serverKey = '';
+    }
+
+    authorized(header?: string): boolean {
+        const token = this.storage.getItem('token');
+        if (!token) return true;
+        const m = /^Bearer (.+)$/.exec(header || '');
+        return !!m && safeEq(m[1], token);
     }
 
     detectorListeners = new Map<string, { removeListener(): void }>();
@@ -191,14 +237,15 @@ class PrometheusPlugin extends ScryptedDeviceBase implements HttpRequestHandler,
     }
 
     async onRequest(request: HttpRequest, response: HttpResponse): Promise<void> {
-        const token = this.storage.getItem('token');
-        if (token) {
-            const auth = request.headers?.authorization || request.headers?.Authorization || '';
-            const m = /^Bearer (.+)$/.exec(auth);
-            if (!m || !safeEq(m[1], token)) {
-                response.send('unauthorized', { code: 401, headers: { 'WWW-Authenticate': 'Bearer' } });
-                return;
-            }
+        // The Scrypted "public" path is off by default: metrics are served on the dedicated port instead.
+        if (this.storage.getItem('publicPath') !== 'true') {
+            response.send('disabled, use the metrics port', { code: 404 });
+            return;
+        }
+        const auth = request.headers?.authorization || request.headers?.Authorization || '';
+        if (!this.authorized(auth)) {
+            response.send('unauthorized', { code: 401, headers: { 'WWW-Authenticate': 'Bearer' } });
+            return;
         }
         const path = (request.url || '/').split('?')[0];
         if (!/\/metrics\/?$/.test(path) && path !== '/' && path !== '') {
@@ -217,12 +264,26 @@ class PrometheusPlugin extends ScryptedDeviceBase implements HttpRequestHandler,
     async getSettings(): Promise<Setting[]> {
         return [
             {
+                key: 'port', title: 'Metrics port', type: 'number',
+                description: `Dedicated HTTP port for GET /metrics (default ${DEFAULT_PORT}, 0 = disabled).`,
+                value: this.storage.getItem('port') || String(DEFAULT_PORT),
+            },
+            {
+                key: 'bindAddress', title: 'Bind address', description: 'Address the metrics port listens on.',
+                value: this.storage.getItem('bindAddress') || '0.0.0.0',
+            },
+            {
+                key: 'publicPath', title: 'Also serve on the Scrypted public path', type: 'boolean',
+                description: 'Exposes /endpoint/@hektor/scrypted-prometheus/public/metrics on the Scrypted HTTP server (reachable through any reverse proxy in front of Scrypted).',
+                value: this.storage.getItem('publicPath') === 'true',
+            },
+            {
                 key: 'watchedPlugins', title: 'Watched plugin IDs', description: 'Comma separated plugin IDs for scrypted_plugin_* metrics.',
                 value: this.storage.getItem('watchedPlugins') ?? '@scrypted/tensorflow-lite',
             },
             {
                 key: 'token', title: 'Bearer token (optional)', type: 'password',
-                description: 'If set, /public/metrics requires "Authorization: Bearer <token>". Empty = no authentication.',
+                description: 'If set, all metrics endpoints require "Authorization: Bearer <token>". Empty = no authentication.',
                 value: this.storage.getItem('token') || '',
             },
         ];
@@ -230,10 +291,11 @@ class PrometheusPlugin extends ScryptedDeviceBase implements HttpRequestHandler,
 
     async putSetting(key: string, value: SettingValue): Promise<void> {
         this.storage.setItem(key, String(value ?? ''));
+        if (key === 'port' || key === 'bindAddress') this.startServer();
     }
 
     async getReadmeMarkdown(): Promise<string> {
-        return 'Prometheus metrics at `/endpoint/@hektor/scrypted-prometheus/public/metrics` (public path: no Scrypted login). Set a Bearer token in settings to protect it.';
+        return 'Prometheus metrics on a dedicated port: `http://<scrypted-host>:9464/metrics` (change in settings). The Scrypted public path is off by default. Optional Bearer token in settings.';
     }
 }
 

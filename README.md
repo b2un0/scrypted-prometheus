@@ -14,17 +14,17 @@ Or upload `out/plugin.zip` via `POST /web/component/script/setup` + `/deploy`. N
 
 ## Scrape
 
+The plugin serves `GET /metrics` on its own port (default `9464`), independent of the Scrypted web server and any reverse proxy in front of it.
+
 ```yaml
 scrape_configs:
   - job_name: scrypted
-    metrics_path: /endpoint/@hektor/scrypted-prometheus/public/metrics
-    scheme: http
     static_configs:
-      - targets: ["scrypted-host:11080"]
+      - targets: ["scrypted-host:9464"]
     # authorization: { credentials: "<token>" }   # if a token is set
 ```
 
-The `public` path needs no Scrypted login. **Set a Bearer token in the plugin settings** unless Scrypted is only reachable from a trusted network.
+Without a token the port is open to everyone who can reach the host. Set a Bearer token in the plugin settings, or restrict the port on the host firewall.
 
 ## Metrics
 
@@ -56,15 +56,18 @@ scrypted_plugin_running{plugin="@scrypted/tensorflow-lite"} 1
 
 ## Settings
 
+- **Metrics port**: default `9464`, `0` disables the dedicated server. Changes apply immediately.
+- **Bind address**: default `0.0.0.0`.
+- **Also serve on the Scrypted public path**: off by default. Enables `/endpoint/@hektor/scrypted-prometheus/public/metrics` on the Scrypted HTTP server, which is exposed by any reverse proxy in front of it.
 - **Watched plugin IDs**: comma separated, default `@scrypted/tensorflow-lite`. Drives the `scrypted_plugin_*` metrics, e.g. to catch a crashing Coral/TFLite plugin.
-- **Bearer token**: optional, protects the metrics endpoint.
+- **Bearer token**: optional, protects all metrics endpoints.
 
 ## Notes
 
 - Devices are labeled by name; renaming a camera starts a new time series.
 - At most 40 classes per camera, the rest is counted as `class="other"`.
 - Cameras with several mixins may count a detection twice (untested).
-- Tested against a Scrypted 0.150 test instance with simulated cameras only.
+- Tested on a Scrypted 0.150 test instance (simulated cameras: port change, token, public path) and in production with 5 real cameras.
 
 ## License
 
