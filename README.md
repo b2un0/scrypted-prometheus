@@ -56,9 +56,9 @@ scrypted_plugin_running{plugin="@scrypted/tensorflow-lite"} 1
 
 ## Grafana dashboard
 
-[`dashboards/scrypted.json`](dashboards/scrypted.json) (21 panels): plugin and scrape status, detection rate per camera and class, seconds since last detection, motion, camera online state, and Scrypted pod CPU/memory/throttling/restarts.
+[`dashboards/scrypted.json`](dashboards/scrypted.json) (15 panels, 3 of them rows): plugin and scrape status, detection rate per camera and class, seconds since last detection, motion and camera online state.
 
-Import it in Grafana (Dashboards > New > Import) and pick your Prometheus data source. Variables: **Scrape job**, **Scrypted namespace** and **Scrypted pod** (the pod panels use cAdvisor and kube-state-metrics, so they need a Kubernetes setup; the rest works with the plugin metrics alone).
+Import it in Grafana (Dashboards > New > Import) and pick your Prometheus data source. Variables: **Data source** and **Scrape job**. The dashboard uses only the plugin metrics (`scrypted_*`) and needs no Kubernetes.
 
 ## Settings
 
